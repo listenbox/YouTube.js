@@ -16,6 +16,7 @@ import PlaylistVideo from '../classes/PlaylistVideo.js';
 import PlaylistVideoList from '../classes/PlaylistVideoList.js';
 import PlaylistVideoThumbnail from '../classes/PlaylistVideoThumbnail.js';
 import SectionList from '../classes/SectionList.js';
+import SingleColumnBrowseResults from '../classes/SingleColumnBrowseResults.js';
 import TwoColumnBrowseResults from '../classes/TwoColumnBrowseResults.js';
 import VideoOwner from '../classes/VideoOwner.js';
 import AppendContinuationItemsAction from '../classes/actions/AppendContinuationItemsAction.js';
@@ -137,7 +138,7 @@ export default class Playlist extends Feed<IBrowseResponse> {
       } else {
         this.#is_complete = false;
       }
-    } else if (root?.is(TwoColumnBrowseResults)) {
+    } else if (root?.is(TwoColumnBrowseResults, SingleColumnBrowseResults)) {
       this.#is_complete &&= root.tabs.is_complete;
       const tabs = root.tabs.filter((tab) => tab.content);
       if (tabs.length === 1) {
