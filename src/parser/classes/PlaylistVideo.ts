@@ -43,7 +43,8 @@ export default class PlaylistVideo extends YTNode {
     this.is_playable = data.isPlayable;
     this.menu = Parser.parseItem(data.menu, Menu);
     this.video_info = new Text(data.videoInfo);
-    this.accessibility_label = data.title.accessibility.accessibilityData.label;
+    // A private or deleted video's title has no accessibility data.
+    this.accessibility_label = data.title.accessibility?.accessibilityData?.label;
 
     if (Reflect.has(data, 'style')) {
       this.style = data.style;
