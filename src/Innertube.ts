@@ -125,13 +125,15 @@ export default class Innertube {
 
   async #getPlaybackPayload(video_id: string, options?: GetVideoInfoOptions): Promise<Record<string, any>> {
     const session = this.#session;
+    const is_tv = options?.client === 'TV' || options?.client === 'TV_DOWNGRADED';
+    const player = is_tv && session.tv_player || session.player;
     const payload: Record<string, any> = {
       playbackContext: {
         contentPlaybackContext: {
           vis: 0,
           splay: false,
           lactMilliseconds: '-1',
-          signatureTimestamp: session.player?.signature_timestamp
+          signatureTimestamp: player?.signature_timestamp
         }
       },
       client: options?.client

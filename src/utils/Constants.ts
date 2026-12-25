@@ -4,6 +4,7 @@ export const URLS = {
   YT_MUSIC_BASE: 'https://music.youtube.com',
   YT_SUGGESTIONS: 'https://suggestqueries-clients6.youtube.com',
   YT_UPLOAD: 'https://upload.youtube.com/',
+  YT_ACCOUNTS: 'https://accounts.youtube.com',
   API: {
     BASE: 'https://youtubei.googleapis.com',
     PRODUCTION_1: 'https://www.youtube.com/youtubei/',
@@ -92,6 +93,12 @@ export const CLIENTS = {
     OS_VERSION: '2.4.0',
     USER_AGENT: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1'
   },
+  // The TV app on a TV it can't name, which plays what the newest ones refuse.
+  TV_DOWNGRADED: {
+    NAME: 'TVHTML5',
+    VERSION: '5.20260707',
+    USER_AGENT: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version'
+  },
   TV_SIMPLY: {
     NAME: 'TVHTML5_SIMPLY',
     VERSION: '1.0'
@@ -147,4 +154,4 @@ export const INNERTUBE_HEADERS_BASE = {
   'content-type': 'application/json'
 } as const;
 
-export const SUPPORTED_CLIENTS = [ 'IOS', 'WEB', 'MWEB', 'YTKIDS', 'YTMUSIC', 'ANDROID', 'ANDROID_VR', 'VISIONOS', 'YTSTUDIO_ANDROID', 'YTMUSIC_ANDROID', 'TV', 'TV_SIMPLY', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'WEB_CREATOR' ];
+export const SUPPORTED_CLIENTS = [ 'IOS', 'WEB', 'MWEB', 'YTKIDS', 'YTMUSIC', 'ANDROID', 'ANDROID_VR', 'VISIONOS', 'YTSTUDIO_ANDROID', 'YTMUSIC_ANDROID', 'TV', 'TV_DOWNGRADED', 'TV_SIMPLY', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'WEB_CREATOR' ];

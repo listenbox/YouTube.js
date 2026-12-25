@@ -106,15 +106,37 @@ export function getRandomUserAgent(type: DeviceCategory): string {
 /**
  * Generates an authentication token from a cookies' sid.
  * @param sid - Sid extracted from cookies
+ * @param scheme - The scheme that goes with the cookie the sid is of
  */
-export async function generateSidAuth(sid: string): Promise<string> {
+export async function generateSidAuth(sid: string, scheme = 'SAPISIDHASH'): Promise<string> {
   const youtube = 'https://www.youtube.com';
 
   const timestamp = Math.floor(new Date().getTime() / 1000);
   const input = [ timestamp, sid, youtube ].join(' ');
   const gen_hash = await Platform.shim.sha1Hash(input);
 
-  return [ 'SAPISIDHASH', [ timestamp, gen_hash ].join('_') ].join(' ');
+  return [ scheme, [ timestamp, gen_hash ].join('_') ].join(' ');
+}
+
+/**
+ * Generates the `Authorization` header YouTube's website signs its requests with: a token for each sid the cookies have.
+ * @param cookie - The `Cookie` header
+ * @returns undefined when the cookies are of nobody signed in
+ */
+export async function generateCookieAuth(cookie: string): Promise<string | undefined> {
+  const tokens: string[] = [];
+
+  for (const [ scheme, name ] of [
+    [ 'SAPISIDHASH', 'SAPISID' ],
+    [ 'SAPISID1PHASH', '__Secure-1PAPISID' ],
+    [ 'SAPISID3PHASH', '__Secure-3PAPISID' ]
+  ]) {
+    const sid = getCookie(cookie, name);
+    if (sid)
+      tokens.push(await generateSidAuth(sid, scheme));
+  }
+
+  return tokens.length ? tokens.join(' ') : undefined;
 }
 
 /**

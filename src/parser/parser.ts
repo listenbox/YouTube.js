@@ -417,6 +417,10 @@ export function parseResponse<T extends IParsedResponse = IParsedResponse>(data:
     };
   }
 
+  if (data.adPlacements || data.adSlots) {
+    parsed_data.preroll_ads_ms = parsePrerollAds(data);
+  }
+
   if (data.playerConfig) {
     parsed_data.player_config = {
       audio_config: {
@@ -883,4 +887,32 @@ export function applyCommentsMutations(memo: Memo, mutations: RawNode[]) {
       comment_view.applyMutations(comment_mutation, toolbar_state_mutation, engagement_toolbar, comment_surface_mutation);
     }
   }
+}
+
+/**
+ * How long the ads before the video take: to where they can be skipped, or else all of each.
+ */
+function parsePrerollAds(data: IRawResponse): number {
+  const ads: (RawNode | undefined)[] = [];
+
+  for (const { adPlacementRenderer: placement } of data.adPlacements ?? []) {
+    if (placement?.config?.adPlacementConfig?.kind === 'AD_PLACEMENT_KIND_START')
+      ads.push(placement.renderer?.instreamVideoAdRenderer);
+  }
+
+  for (const { adSlotRenderer: slot } of data.adSlots ?? []) {
+    if (slot?.adSlotMetadata?.triggerEvent !== 'SLOT_TRIGGER_EVENT_BEFORE_CONTENT')
+      continue;
+
+    const shown = slot.fulfillmentContent?.fulfilledLayout?.playerBytesAdLayoutRenderer?.renderingContent;
+    ads.push(shown?.instreamVideoAdRenderer);
+
+    for (const layout of shown?.playerBytesSequentialLayoutRenderer?.sequentialLayouts ?? [])
+      ads.push(layout.playerBytesAdLayoutRenderer?.renderingContent?.instreamVideoAdRenderer);
+  }
+
+  return ads.reduce((total, ad) => {
+    const length = ad?.skipOffsetMilliseconds ?? Number(new URLSearchParams(ad?.playerVars ?? '').get('length_seconds')) * 1000;
+    return total + (length > 0 ? length : 0);
+  }, 0);
 }

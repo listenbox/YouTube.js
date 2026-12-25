@@ -2,9 +2,8 @@ import * as Constants from './Constants.js';
 
 import {
   Platform,
-  generateSidAuth,
-  InnertubeError,
-  getCookie
+  generateCookieAuth,
+  InnertubeError
 } from './Utils.js';
 
 import type { Context, Session } from '../core/index.js';
@@ -26,12 +25,10 @@ interface ProcessedJsonPayload {
 
 export default class HTTPClient {
   #session: Session;
-  readonly #cookie?: string;
   readonly #fetch: FetchFunction;
 
-  constructor(session: Session, cookie?: string, fetch?: FetchFunction) {
+  constructor(session: Session, fetch?: FetchFunction) {
     this.#session = session;
-    this.#cookie = cookie;
     this.#fetch = fetch || Platform.shim.fetch;
   }
 
@@ -111,7 +108,7 @@ export default class HTTPClient {
       } else if (adjustedClientName === Constants.CLIENTS.VISIONOS.NAME) {
         request_headers.set('User-Agent', Constants.CLIENTS.VISIONOS.USER_AGENT);
       } else if (adjustedClientName === Constants.CLIENTS.TV.NAME) {
-        request_headers.set('User-Agent', Constants.CLIENTS.TV.USER_AGENT);
+        request_headers.set('User-Agent', userAgent || Constants.CLIENTS.TV.USER_AGENT);
       }
     } else if (content_type === 'application/x-protobuf') {
       // Assume it is always an Android request.
@@ -134,13 +131,13 @@ export default class HTTPClient {
         request_headers.set('Authorization', `Bearer ${oauth.oauth2_tokens.access_token}`);
       }
 
-      const cookie = this.#cookie;
+      const cookie = session.cookie;
 
       if (cookie) {
-        const sapisid = getCookie(cookie, 'SAPISID');
+        const authorization = await generateCookieAuth(cookie);
 
-        if (sapisid) {
-          request_headers.set('Authorization', await generateSidAuth(sapisid));
+        if (authorization) {
+          request_headers.set('Authorization', authorization);
           request_headers.set('X-Goog-Authuser', session.account_index.toString());
           if (session.context.user.onBehalfOfUser)
             request_headers.set('X-Goog-PageId', session.context.user.onBehalfOfUser);
@@ -158,6 +155,9 @@ export default class HTTPClient {
       redirect: input instanceof Platform.shim.Request ? input.redirect : init?.redirect || 'follow',
       ...(Platform.shim.runtime !== 'cf-worker' ? { credentials: 'include' } : {})
     });
+
+    // YouTube replaces a signed-in session's cookies as it answers
+    session.updateCookie(response);
 
     // Check if 2xx
     if (response.ok) {
@@ -312,6 +312,17 @@ export default class HTTPClient {
         ctx.client.osName = Constants.CLIENTS.TV.OS_NAME;
         ctx.client.osVersion = Constants.CLIENTS.TV.OS_VERSION;
         ctx.client.userAgent = Constants.CLIENTS.TV.USER_AGENT;
+        delete ctx.client.browserName;
+        delete ctx.client.browserVersion;
+        break;
+      case 'TV_DOWNGRADED':
+        ctx.client.clientVersion = Constants.CLIENTS.TV_DOWNGRADED.VERSION;
+        ctx.client.clientName = Constants.CLIENTS.TV_DOWNGRADED.NAME;
+        ctx.client.userAgent = Constants.CLIENTS.TV_DOWNGRADED.USER_AGENT;
+        delete ctx.client.deviceMake;
+        delete ctx.client.deviceModel;
+        delete ctx.client.osName;
+        delete ctx.client.osVersion;
         delete ctx.client.browserName;
         delete ctx.client.browserVersion;
         break;

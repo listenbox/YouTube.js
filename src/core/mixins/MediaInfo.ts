@@ -45,6 +45,11 @@ export default class MediaInfo {
   public streaming_data?: IStreamingData;
   public playability_status?: IPlayabilityStatus;
   public player_config?: IPlayerConfig;
+  /**
+   * How long after the response YouTube's media servers start to answer for its streams, in milliseconds: until the
+   * ads before the video would be over.
+   */
+  public preroll_ads_ms: number;
 
   constructor(data: [ ApiResponse, ApiResponse? ], actions: Actions, cpn: string) {
     this.#actions = actions;
@@ -95,6 +100,7 @@ export default class MediaInfo {
     this.streaming_data = info.streaming_data;
     this.playability_status = info.playability_status;
     this.player_config = info.player_config;
+    this.preroll_ads_ms = info.preroll_ads_ms ?? 0;
     this.#playback_tracking = info.playback_tracking;
   }
 

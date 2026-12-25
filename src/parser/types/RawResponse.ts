@@ -1636,6 +1636,8 @@ export interface IRawResponse {
     serverAbrStreamingUrl?: string;
     [key: string]: any;
   };
+  adPlacements?: RawNode[];
+  adSlots?: RawNode[];
   playerConfig?: IRawPlayerConfig;
   playerResponse?: IRawResponse;
   watchNextResponse?: IRawResponse;

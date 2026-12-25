@@ -9,11 +9,12 @@ import {
   PlayerError
 } from '../utils/Utils.js';
 
-import { JsExtractor, JsAnalyzer } from '../utils/index.js';
+import { JsExtractor, JsAnalyzer, buildTvPlayerScript } from '../utils/index.js';
 import { nsigMatcher, timestampMatcher } from '../utils/javascript/matchers.js';
 
 import type { ExtractionConfig } from '../utils/javascript/JsAnalyzer.js';
 import type { BuildScriptResult } from '../utils/javascript/JsExtractor.js';
+import type { TvSolver } from '../utils/javascript/TvPlayerScript.js';
 
 import packageInfo from '../../package.json' with { type: 'json' };
 
@@ -30,20 +31,32 @@ interface PlayerInitializationOptions {
   cache?: ICache;
   signature_timestamp: number;
   data: BuildScriptResult;
+  variant?: PlayerVariant;
 }
+
+/**
+ * Whose player script: the web clients', or the TV clients', which has a signature timestamp and challenges of its own.
+ */
+export type PlayerVariant = 'web' | 'tv';
+
+const SCRIPTS: Record<PlayerVariant, string> = {
+  web: 'player_es6.vflset',
+  tv: 'player_ias_tcl.vflset'
+};
 
 /**
  * Represents YouTube's player script. This is required to decipher signatures.
  */
 export default class Player {
   public po_token?: string;
+  #tv_solver?: Promise<TvSolver>;
 
-  constructor(public player_id: string, public signature_timestamp: number, public data?: BuildScriptResult) { /** no-op */ }
+  constructor(public player_id: string, public signature_timestamp: number, public data?: BuildScriptResult, public variant: PlayerVariant = 'web') { /** no-op */ }
 
   public static async create(
     cache: ICache | undefined,
     fetch: FetchFunction = Platform.shim.fetch,
-    po_token?: string, player_id?: string
+    po_token?: string, player_id?: string, variant: PlayerVariant = 'web'
   ): Promise<Player> {
     if (!player_id) {
       const url = new URL('/iframe_api', Constants.URLS.YT_BASE);
@@ -64,7 +77,7 @@ export default class Player {
 
     // We have the player id, now we can check if we have a cached player.
     if (cache) {
-      const cached_player = await Player.fromCache(cache, player_id);
+      const cached_player = await Player.fromCache(cache, player_id, variant);
       if (cached_player) {
         Log.info(TAG, 'Found up-to-date player data in cache.');
         cached_player.po_token = po_token;
@@ -72,7 +85,7 @@ export default class Player {
       }
     }
 
-    const player_url = new URL(`/s/player/${player_id}/player_es6.vflset/en_US/base.js`, Constants.URLS.YT_BASE);
+    const player_url = new URL(`/s/player/${player_id}/${SCRIPTS[variant]}/en_US/base.js`, Constants.URLS.YT_BASE);
 
     Log.info(TAG, `Could not find any cached player. Will download a new player from ${player_url}.`);
 
@@ -87,6 +100,19 @@ export default class Player {
     }
 
     const player_js = await player_res.text();
+
+    if (variant === 'tv') {
+      const player = await Player.fromSource(player_id, {
+        cache,
+        signature_timestamp: parseInt(player_js.match(/signatureTimestamp:(\d+)/)?.[1] ?? '') || 0,
+        data: { output: buildTvPlayerScript(player_js), exported: [] },
+        variant
+      });
+
+      player.po_token = po_token;
+
+      return player;
+    }
 
     const nsigFunctionName = 'nsigFunction';
     const timestampVarName = 'signatureTimestampVar';
@@ -118,7 +144,8 @@ export default class Player {
     const player = await Player.fromSource(player_id, {
       cache,
       signature_timestamp: parseInt(signatureTimestamp) || 0,
-      data: result
+      data: result,
+      variant
     });
 
     player.po_token = po_token;
@@ -157,12 +184,7 @@ export default class Player {
       }
 
       if (Object.keys(eval_args).length > 0) {
-        // Shallow copy to avoid mutating the original data.
-        const data = { ...this.data };
-
-        data.output = `${data.output}\n${getNsigProcessorFn(eval_args.n, eval_args.sp, eval_args.sig)}`;
-
-        const result = await Platform.shim.eval(data, eval_args) as Record<string, unknown>;
+        const result = await this.#solve(this.data, eval_args);
 
         if (typeof result !== 'object' || result === null) {
           throw new PlayerError('Got invalid result from player script evaluation.');
@@ -241,8 +263,20 @@ export default class Player {
     return url_components.toString();
   }
 
-  static async fromCache(cache: ICache, player_id: string): Promise<Player | null> {
-    const buffer = await cache.get(player_id);
+  async #solve(data: BuildScriptResult, args: { sig?: string | null; n?: string | null; sp?: string | null }): Promise<Record<string, unknown>> {
+    if (this.variant === 'tv') {
+      // Megabytes of script: evaluated once.
+      this.#tv_solver ??= Promise.resolve(Platform.shim.eval(data, {})) as Promise<TvSolver>;
+      return (await this.#tv_solver)({ sig: args.sig ?? undefined, n: args.n ?? undefined });
+    }
+
+    const output = `${data.output}\n${getNsigProcessorFn(args.n, args.sp, args.sig)}`;
+
+    return await Platform.shim.eval({ ...data, output }, args) as Record<string, unknown>;
+  }
+
+  static async fromCache(cache: ICache, player_id: string, variant: PlayerVariant = 'web'): Promise<Player | null> {
+    const buffer = await cache.get(Player.#cacheKey(player_id, variant));
 
     if (!buffer)
       return null;
@@ -255,7 +289,7 @@ export default class Player {
         return null;
       }
 
-      return new Player(deserializedCache.playerId, deserializedCache.signatureTimestamp, deserializedCache.data);
+      return new Player(deserializedCache.playerId, deserializedCache.signatureTimestamp, deserializedCache.data, variant);
     } catch (e) {
       Log.error(TAG, 'Failed to deserialize player data from cache:', e);
       return null;
@@ -263,7 +297,7 @@ export default class Player {
   }
 
   static async fromSource(player_id: string, options: PlayerInitializationOptions): Promise<Player> {
-    const player = new Player(player_id, options.signature_timestamp, options.data);
+    const player = new Player(player_id, options.signature_timestamp, options.data, options.variant);
     await player.cache(options.cache);
     return player;
   }
@@ -279,7 +313,11 @@ export default class Player {
       data: this.data
     });
 
-    await cache.set(this.player_id, buffer);
+    await cache.set(Player.#cacheKey(this.player_id, this.variant), buffer);
+  }
+
+  static #cacheKey(player_id: string, variant: PlayerVariant): string {
+    return variant === 'web' ? player_id : `${player_id}-${variant}`;
   }
 
   get url(): string {

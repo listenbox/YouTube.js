@@ -7,9 +7,11 @@ import {
   generateRandomString, getRandomUserAgent,
   InnertubeError, Platform, SessionError
 } from '../utils/Utils.js';
+import { getSetCookies, parseAccount, updateCookie } from '../utils/Cookies.js';
 import packageInfo from '../../package.json' with { type: 'json' };
 
 import type { DeviceCategory } from '../utils/Utils.js';
+import type { CookieAccount } from '../utils/Cookies.js';
 import type { FetchFunction, ICache } from '../types/index.js';
 import type {
   OAuth2Tokens,
@@ -51,8 +53,8 @@ export type Context = {
     clientVersion: string;
     clientScreen?: string,
     androidSdkVersion?: number;
-    osName: string;
-    osVersion: string;
+    osName?: string;
+    osVersion?: string;
     platform: string;
     clientFormFactor: string;
     userInterfaceTheme?: string;
@@ -61,8 +63,8 @@ export type Context = {
     browserName?: string;
     browserVersion?: string;
     originalUrl?: string;
-    deviceMake: string;
-    deviceModel: string;
+    deviceMake?: string;
+    deviceModel?: string;
     deviceExperimentId?: string;
     rolloutToken?: string;
     utcOffsetMinutes: number;
@@ -268,6 +270,10 @@ export default class Session extends EventEmitter<SessionEvents> {
   public logged_in: boolean;
   public actions: Actions;
   public user_agent?: string;
+  /**
+   * The TV clients' player script, for a session that plays as one.
+   */
+  public tv_player?: Player;
 
   constructor(
     public context: Context,
@@ -282,11 +288,73 @@ export default class Session extends EventEmitter<SessionEvents> {
     public po_token?: string
   ) {
     super();
-    this.http = new HTTPClient(this, cookie, fetch);
+    this.http = new HTTPClient(this, fetch);
     this.actions = new Actions(this);
     this.oauth = new OAuth2(this);
     this.logged_in = !!cookie;
     this.user_agent = context.client.userAgent;
+  }
+
+  /**
+   * Finds who the cookies are of, as youtube.com shows it.
+   * @param cookie - A `Cookie` header with the cookies youtube.com is sent.
+   * @returns undefined when YouTube shows nobody signed in.
+   */
+  static async getCookieAccount(
+    cookie: string,
+    user_agent: string = getRandomUserAgent('desktop'),
+    fetch: FetchFunction = Platform.shim.fetch
+  ): Promise<CookieAccount | undefined> {
+    // The lightest page that says it: a search for nothing.
+    const response = await fetch(`${Constants.URLS.YT_BASE}/results?search_query=`, {
+      headers: { 'User-Agent': user_agent, 'Cookie': cookie }
+    });
+
+    if (!response.ok)
+      throw new SessionError(`Failed to check the cookies: ${response.status}`);
+
+    const account = parseAccount(await response.text());
+
+    return account && { ...account, cookie: updateCookie(cookie, getSetCookies(response)) };
+  }
+
+  /**
+   * Takes the cookies YouTube replaced as it answered a signed-in session.
+   */
+  updateCookie(response: Response): void {
+    if (this.cookie)
+      this.cookie = updateCookie(this.cookie, getSetCookies(response));
+  }
+
+  /**
+   * Asks Google for fresh cookies, as an open YouTube tab does every few minutes: it signs out a session that stops
+   * taking new ones. Not twice within a minute, which Google answers with 429.
+   * @returns false when Google no longer knows the session. That alone doesn't mean it's signed out: see {@link getCookieAccount}.
+   */
+  async rotateCookies(): Promise<boolean> {
+    if (!this.cookie)
+      throw new SessionError('Only a session with cookies can rotate them');
+
+    const response = await this.http.fetch_function(`${Constants.URLS.YT_ACCOUNTS}/RotateCookies`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': this.user_agent || '',
+        'Origin': Constants.URLS.YT_ACCOUNTS,
+        'Content-Type': 'application/json',
+        'Cookie': this.cookie
+      },
+      body: '[000,"-0000000000000000000"]'
+    });
+
+    if (response.status === 401)
+      return false;
+
+    if (!response.ok)
+      throw new SessionError(`Failed to rotate the cookies: ${response.status}`);
+
+    this.updateCookie(response);
+
+    return true;
   }
 
   static async create(options: SessionOptions = {}) {
