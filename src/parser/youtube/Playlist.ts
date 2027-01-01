@@ -15,6 +15,8 @@ import PlaylistSidebarSecondaryInfo from '../classes/PlaylistSidebarSecondaryInf
 import PlaylistVideo from '../classes/PlaylistVideo.js';
 import PlaylistVideoList from '../classes/PlaylistVideoList.js';
 import PlaylistVideoThumbnail from '../classes/PlaylistVideoThumbnail.js';
+import RichGrid from '../classes/RichGrid.js';
+import RichItem from '../classes/RichItem.js';
 import SectionList from '../classes/SectionList.js';
 import SingleColumnBrowseResults from '../classes/SingleColumnBrowseResults.js';
 import TwoColumnBrowseResults from '../classes/TwoColumnBrowseResults.js';
@@ -171,6 +173,11 @@ export default class Playlist extends Feed<IBrowseResponse> {
         this.#is_complete &&= !node.continuation;
       } else if (node.is(PlaylistVideoList)) {
         this.#readListing(node.videos);
+      } else if (node.is(RichGrid)) {
+        // A playlist of Shorts alone is a grid of them.
+        this.#readListing(node.contents);
+      } else if (node.is(RichItem)) {
+        this.#readListing(node.content ? observe([ node.content ]) : null);
       } else if (node.is(ContinuationItem, ContinuationItemView)) {
         // SectionList siblings are outside the selected member listing.
         if (!section_list)
